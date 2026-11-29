@@ -18,7 +18,7 @@
                 <a class="navbar-brand" href="{% url 'home' %}">
                     <img src="{% static 'img/logo.8d8f24edbb5f.svg' %}" height="55" width="189" alt="">
                 </a>
-                <h3 class="text-secondary mt-2 me-2">Стоимость: {{ price|default_if_none:"-" }} ₽</h3>
+                <h3 class="text-secondary mt-2 me-2">Стоимость: <span id="price">{{ price|default_if_none:"-" }}</span> ₽</h3>
                 <a href="{% url 'account' %}" class="btn shadow-none btn-sm btn-outline-success foodplan_green foodplan__border_green">Личный Кабинет</a>
             </div>
         </nav>
@@ -44,7 +44,7 @@
                     {% endfor %}
                 </div>
                 <h2><strong>Выберите подходящий тариф</strong></h2>
-                <form id="order" method="post" action="{% url 'order' %}">
+                <form id="order" method="post" action="{% url 'order' %}" data-discount="{{ promocode.discount_percent|default:0 }}">
                     {% csrf_token %}
                     {{ form.non_field_errors }}
                     {{ form.diet_type.errors }}
@@ -53,7 +53,11 @@
                             <tr>
                                 <th scope="row" class="text-start">Срок</th>
                                 <td>
-                                    {{ form.duration }}
+                                    <select name="duration" id="{{ form.duration.id_for_label }}" class="form-select">
+                                        {% for duration in form.duration.field.queryset %}
+                                        <option value="{{ duration.pk }}" data-extra="{{ duration.extra_percent }}" {% if duration.pk|stringformat:"s" == form.duration.value|stringformat:"s" %}selected{% endif %}>{{ duration.name }}</option>
+                                        {% endfor %}
+                                    </select>
                                     {{ form.duration.errors }}
                                 </td>
                             </tr>
@@ -62,8 +66,8 @@
                                 <th scope="row" class="text-start"><label for="meal-{{ meal.pk }}">{{ meal.name }}</label></th>
                                 <td>
                                     <select name="meal_types" id="meal-{{ meal.pk }}" class="form-select">
-                                        <option value="{{ meal.pk }}">&#10004;</option>
-                                        <option value="" {% if meal.pk|stringformat:"s" not in selected_meals %}selected{% endif %}>&#10008;</option>
+                                        <option value="{{ meal.pk }}" data-price="{{ meal.price }}" {% if meal.pk|stringformat:"s" in selected_meals %}selected{% endif %}>&#10004;</option>
+                                        <option value="" data-price="0" {% if meal.pk|stringformat:"s" not in selected_meals %}selected{% endif %}>&#10008;</option>
                                     </select>
                                 </td>
                             </tr>
@@ -117,6 +121,23 @@
             </div>
         </section>
     </main>
+    <script>
+        const order = document.getElementById('order');
+        const price = document.getElementById('price');
+        const duration = order.querySelector('[name="duration"]');
+        const discount = Number(order.dataset.discount || 0);
+
+        function updatePrice() {
+            const meals = [...order.querySelectorAll('[name="meal_types"]')]
+                .reduce((sum, select) => sum + Number(select.selectedOptions[0].dataset.price || 0), 0);
+            const extra = Number(duration.selectedOptions[0].dataset.extra || 0);
+            const total = meals + Math.floor(meals * extra / 100);
+            price.textContent = total - Math.floor(total * discount / 100);
+        }
+
+        order.onchange = updatePrice;
+        updatePrice();
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js"
         integrity="sha384-MrcW6ZMFYlzcLA8Nl+NtUVF0sA7MsXsP1UyJoMp4YLEuNSfAP+JcXn/tWtIaxVXM"
         crossorigin="anonymous"></script>
