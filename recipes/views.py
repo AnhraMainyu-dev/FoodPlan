@@ -7,7 +7,7 @@ from django.db import DatabaseError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
-from .forms import OrderForm, ProfileForm
+from .forms import OrderForm, ProfileForm, RegistrationForm
 from .models import (
     Allergy,
     DietType,
@@ -33,6 +33,16 @@ DAILY_REPLACEMENTS_LIMIT = 3
 def home(request):
     dishes = Dish.objects.filter(is_active=True).select_related("diet_type").order_by("?")[:5]
     return render(request, "index.html", {"dishes": dishes})
+
+
+def register(request):
+    form = RegistrationForm()
+    if request.method == "POST":
+        form = RegistrationForm(request.POST)
+        if form.is_valid():
+            form.save()
+            return redirect("login")
+    return render(request, "registration.html", {"form": form})
 
 
 def save_order(user, data, payment):

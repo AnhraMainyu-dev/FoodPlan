@@ -1,5 +1,5 @@
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.utils import timezone
 
 from .models import (
@@ -18,6 +18,29 @@ class LoginForm(AuthenticationForm):
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
             field.widget.attrs["class"] = "form-control"
+
+    def clean_username(self):
+        username = self.cleaned_data["username"]
+        if "@" in username and not User.objects.filter(username=username).exists():
+            try:
+                return User.objects.get(email__iexact=username).username
+            except User.DoesNotExist:
+                pass
+        return username
+
+
+class RegistrationForm(UserCreationForm):
+    email = forms.EmailField(max_length=254)
+
+    class Meta:
+        model = User
+        fields = ("username", "email")
+
+    def clean_email(self):
+        email = self.cleaned_data["email"]
+        if User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError("Эта почта уже занята")
+        return email
 
 
 class ProfileForm(forms.ModelForm):
