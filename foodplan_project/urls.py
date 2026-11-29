@@ -6,12 +6,21 @@ from django.urls import path
 from django.views.generic import TemplateView
 
 from recipes.forms import LoginForm
-from recipes.views import account, home, order, register, replace_dish, subscription_menu
+from recipes.views import (
+    account,
+    home,
+    order,
+    payment_success,
+    register,
+    replace_dish,
+    subscription_menu,
+)
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("", home, name="home"),
     path("order/", order, name="order"),
+    path("payment/<int:payment_id>/success/", payment_success, name="payment_success"),
     path(
         "login/",
         LoginView.as_view(

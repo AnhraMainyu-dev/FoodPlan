@@ -1,11 +1,19 @@
 import random
 from datetime import date
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_GET
+from requests.exceptions import RequestException
+from yookassa import Configuration
+from yookassa import Payment as YooKassaPayment
+from yookassa.domain.exceptions import ApiError, NotFoundError
 
 from .forms import OrderForm, ProfileForm, RegistrationForm
 from .models import (
@@ -30,6 +38,36 @@ DIET_IMAGES = {
 DAILY_REPLACEMENTS_LIMIT = 3
 
 
+class PaymentConfigurationError(Exception):
+    pass
+
+
+def configure_yookassa():
+    if not settings.YOOKASSA_SHOP_ID or not settings.YOOKASSA_SECRET_KEY:
+        raise PaymentConfigurationError("Не заданы ключи ЮKassa")
+    Configuration.account_id = settings.YOOKASSA_SHOP_ID
+    Configuration.secret_key = settings.YOOKASSA_SECRET_KEY
+
+
+def create_yookassa_payment(payment, request):
+    configure_yookassa()
+    return_url = request.build_absolute_uri(reverse("payment_success", args=[payment.pk]))
+    return YooKassaPayment.create(
+        {
+            "amount": {"value": str(payment.amount), "currency": "RUB"},
+            "confirmation": {"type": "redirect", "return_url": return_url},
+            "capture": True,
+            "description": f"Оплата подписки #{payment.subscription_id} - FoodPlan",
+        },
+        idempotency_key=f"foodplan-payment-{payment.pk}",
+    )
+
+
+def find_yookassa_payment(payment_id):
+    configure_yookassa()
+    return YooKassaPayment.find_one(payment_id)
+
+
 def home(request):
     dishes = Dish.objects.filter(is_active=True).select_related("diet_type").order_by("?")[:5]
     return render(request, "index.html", {"dishes": dishes})
@@ -50,7 +88,7 @@ def save_order(user, data, payment):
         user=user,
         diet_type=data["diet_type"],
         persons=data["persons"],
-        is_active=True,
+        is_active=False,
     )
 
     try:
@@ -61,6 +99,26 @@ def save_order(user, data, payment):
     except DatabaseError:
         subscription.delete()
         raise
+
+    return subscription
+
+
+def start_payment(request, form, data):
+    payment = Payment(duration=data["duration"], promocode=data["promocode"], is_paid=False)
+    payment.set_price(data["meal_types"])
+    subscription = save_order(request.user, data, payment)
+
+    try:
+        yookassa_payment = create_yookassa_payment(payment, request)
+    except (ApiError, RequestException, PaymentConfigurationError):
+        subscription.delete()
+        form.add_error(None, "Не удалось создать платёж. Попробуйте ещё раз позже.")
+        return render_order(request, form, payment.amount, payment.promocode)
+
+    payment.payment_id = yookassa_payment.id
+    payment.save(update_fields=["payment_id"])
+    request.session["last_payment_id"] = payment.id
+    return redirect(yookassa_payment.confirmation.confirmation_url)
 
 
 def order(request):
@@ -75,7 +133,7 @@ def order(request):
         return render_order(request, form)
 
     data = form.cleaned_data
-    payment = Payment(duration=data["duration"], promocode=data["promocode"], is_paid=True)
+    payment = Payment(duration=data["duration"], promocode=data["promocode"])
     payment.set_price(data["meal_types"])
 
     if post.get("action") != "order":
@@ -85,9 +143,36 @@ def order(request):
         form.add_error(None, "Войдите в аккаунт, чтобы оформить подписку.")
         return render_order(request, form, payment.amount, payment.promocode)
 
-    save_order(request.user, data, payment)
-    messages.success(request, "Оплата подтверждена.")
-    return redirect(reverse("account") + "?tab=menu")
+    return start_payment(request, form, data)
+
+
+@require_GET
+def payment_success(request, payment_id):
+    if str(request.session.get("last_payment_id")) != str(payment_id):
+        raise Http404("Платёж не найден")
+
+    payment = get_object_or_404(Payment.objects.select_related("subscription"), pk=payment_id)
+    request.session.pop("last_payment_id", None)
+
+    try:
+        yookassa_payment = find_yookassa_payment(payment.payment_id)
+    except (NotFoundError, ApiError, RequestException, PaymentConfigurationError):
+        return render(request, "payment_result.html", {"payment": payment})
+
+    paid = yookassa_payment.status == Payment.Status.SUCCEEDED
+    payment.status = yookassa_payment.status if yookassa_payment.status in Payment.Status.values else payment.status
+    payment.is_paid = paid
+    if paid:
+        payment.paid_at = timezone.now()
+
+    with transaction.atomic():
+        payment.save(update_fields=["status", "is_paid", "paid_at"])
+        if paid:
+            subscription = payment.subscription
+            subscription.is_active = True
+            subscription.save(update_fields=["is_active"])
+
+    return render(request, "payment_result.html", {"payment": payment})
 
 
 def render_order(request, form=None, price=None, promocode=None):

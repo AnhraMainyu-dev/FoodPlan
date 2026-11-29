@@ -131,11 +131,13 @@ class PaymentAdmin(admin.ModelAdmin):
         "promocode",
         "amount",
         "is_paid",
+        "status",
+        "payment_id",
         "created_at",
     ]
-    list_filter = ["is_paid", "duration", "created_at"]
-    search_fields = ["subscription__user__username"]
-    readonly_fields = ["created_at"]
+    list_filter = ["is_paid", "status", "duration", "created_at"]
+    search_fields = ["subscription__user__username", "payment_id"]
+    readonly_fields = ["created_at", "paid_at", "payment_id"]
 
     def changelist_view(self, request, extra_context=None):
         now = timezone.now()
