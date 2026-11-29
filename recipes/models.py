@@ -135,6 +135,11 @@ class PromoCode(models.Model):
 
 
 class Payment(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Ожидает оплаты"
+        SUCCEEDED = "succeeded", "Оплачен"
+        CANCELED = "canceled", "Отменён"
+
     subscription = models.ForeignKey(
         Subscription,
         verbose_name="Подписка",
@@ -155,6 +160,14 @@ class Payment(models.Model):
     )
     amount = models.PositiveIntegerField("Итоговая сумма")
     is_paid = models.BooleanField("Оплачено", default=False)
+    payment_id = models.CharField("ID платежа ЮKassa", max_length=100, blank=True, db_index=True)
+    status = models.CharField(
+        "Статус платежа",
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    paid_at = models.DateTimeField("Дата оплаты", null=True, blank=True)
     created_at = models.DateTimeField("Дата создания", auto_now_add=True)
 
     class Meta:
