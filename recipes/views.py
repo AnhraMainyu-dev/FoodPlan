@@ -5,7 +5,6 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, transaction
-from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -117,7 +116,6 @@ def start_payment(request, form, data):
 
     payment.payment_id = yookassa_payment.id
     payment.save(update_fields=["payment_id"])
-    request.session["last_payment_id"] = payment.id
     return redirect(yookassa_payment.confirmation.confirmation_url)
 
 
@@ -146,13 +144,17 @@ def order(request):
     return start_payment(request, form, data)
 
 
+@login_required
 @require_GET
 def payment_success(request, payment_id):
-    if str(request.session.get("last_payment_id")) != str(payment_id):
-        raise Http404("Платёж не найден")
+    payment = get_object_or_404(
+        Payment.objects.select_related("subscription"),
+        pk=payment_id,
+        subscription__user=request.user,
+    )
 
-    payment = get_object_or_404(Payment.objects.select_related("subscription"), pk=payment_id)
-    request.session.pop("last_payment_id", None)
+    if payment.is_paid and payment.status == Payment.Status.SUCCEEDED:
+        return render(request, "payment_result.html", {"payment": payment})
 
     try:
         yookassa_payment = find_yookassa_payment(payment.payment_id)
