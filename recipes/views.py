@@ -1,10 +1,12 @@
 import random
+from calendar import monthrange
 from datetime import date
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -171,8 +173,14 @@ def payment_success(request, payment_id):
         payment.save(update_fields=["status", "is_paid", "paid_at"])
         if paid:
             subscription = payment.subscription
+            start = timezone.localdate(payment.paid_at)
+            year, month_index = divmod(start.year * 12 + start.month - 1 + payment.duration.months, 12)
+            month = month_index + 1
+
+            subscription.start_date = start
+            subscription.end_date = date(year, month, min(start.day, monthrange(year, month)[1]))
             subscription.is_active = True
-            subscription.save(update_fields=["is_active"])
+            subscription.save(update_fields=["start_date", "end_date", "is_active"])
 
     return render(request, "payment_result.html", {"payment": payment})
 
@@ -217,6 +225,12 @@ def render_order(request, form=None, price=None, promocode=None):
     return render(request, "order.html", context)
 
 
+def active_subscriptions():
+    return Subscription.objects.filter(is_active=True).filter(
+        Q(end_date__isnull=True) | Q(end_date__gt=timezone.localdate())
+    )
+
+
 @login_required
 def account(request):
     if request.method == "POST":
@@ -229,7 +243,8 @@ def account(request):
         form = ProfileForm(instance=request.user)
 
     subscriptions = (
-        request.user.subscriptions.filter(is_active=True)
+        active_subscriptions()
+        .filter(user=request.user)
         .select_related("diet_type", "persons")
         .prefetch_related("meal_types", "allergies")
         .order_by("-id")
@@ -255,10 +270,9 @@ def get_available_dishes(subscription, meal_type, exclude_dish_ids=None):
 @login_required
 def subscription_menu(request, subscription_id):
     subscription = get_object_or_404(
-        Subscription.objects.select_related("diet_type", "persons").prefetch_related("meal_types", "allergies"),
+        active_subscriptions().select_related("diet_type", "persons").prefetch_related("meal_types", "allergies"),
         id=subscription_id,
         user=request.user,
-        is_active=True,
     )
     today = date.today()
     persons_count = subscription.persons.count
@@ -342,7 +356,7 @@ def replace_dish(request, menu_id):
         UserMenu.objects.select_related("subscription", "dish__meal_type"),
         id=menu_id,
         subscription__user=request.user,
-        subscription__is_active=True,
+        subscription__in=active_subscriptions(),
     )
     today_menus = UserMenu.objects.filter(
         subscription=user_menu.subscription,

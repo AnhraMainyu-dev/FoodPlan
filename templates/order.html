@@ -107,6 +107,10 @@
                     {% if promocode %}
                     <p>Промокод применён. Скидка: {{ promocode.discount_percent }}%.</p>
                     {% endif %}
+                    <div class="chekbox fic">
+                        <input type="checkbox" class="singUpConsultation__ckekbox" checked required>
+                        <span class="chekbox__intro">Я согласен(а) с <a href="{% static 'pdf.pdf' %}" target="_blank">политикой конфиденциальности</a></span>
+                    </div>
                 </form>
                 <div class="d-flex justify-content-center my-5">
                     <button form="order" type="submit" name="action" value="order" class="btn shadow-none btn-outline-success foodplan_green foodplan__border_green w-50">Оплатить</button>
