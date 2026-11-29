@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, redirect, render
 
-from .forms import ProfileForm
+from .forms import ProfileForm, RegistrationForm
 from .models import Allergy, DietType, Dish, MealType, PersonOption, Subscription, SubscriptionDuration, UserMenu
 
 DIET_IMAGES = {
@@ -21,6 +21,16 @@ DAILY_REPLACEMENTS_LIMIT = 3
 def home(request):
     dishes = Dish.objects.filter(is_active=True).select_related("diet_type").order_by("?")[:5]
     return render(request, "index.html", {"dishes": dishes})
+
+
+def register(request):
+    form = RegistrationForm()
+    if request.method == "POST":
+        form = RegistrationForm(request.POST)
+        if form.is_valid():
+            form.save()
+            return redirect("login")
+    return render(request, "registration.html", {"form": form})
 
 
 def order(request):
