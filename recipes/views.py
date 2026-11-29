@@ -7,7 +7,7 @@ from django.db import DatabaseError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
-from .forms import OrderForm
+from .forms import OrderForm, ProfileForm
 from .models import (
     Allergy,
     DietType,
@@ -31,7 +31,8 @@ DAILY_REPLACEMENTS_LIMIT = 3
 
 
 def home(request):
-    return render(request, "index.html")
+    dishes = Dish.objects.filter(is_active=True).select_related("diet_type").order_by("?")[:5]
+    return render(request, "index.html", {"dishes": dishes})
 
 
 def save_order(user, data, payment):
@@ -39,6 +40,7 @@ def save_order(user, data, payment):
         user=user,
         diet_type=data["diet_type"],
         persons=data["persons"],
+        is_active=True,
     )
 
     try:
@@ -63,7 +65,7 @@ def order(request):
         return render_order(request, form)
 
     data = form.cleaned_data
-    payment = Payment(duration=data["duration"], promocode=data["promocode"])
+    payment = Payment(duration=data["duration"], promocode=data["promocode"], is_paid=True)
     payment.set_price(data["meal_types"])
 
     if post.get("action") != "order":
@@ -118,6 +120,26 @@ def render_order(request, form=None, price=None, promocode=None):
     return render(request, "order.html", context)
 
 
+@login_required
+def account(request):
+    if request.method == "POST":
+        form = ProfileForm(request.POST, request.FILES, instance=request.user)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Данные профиля сохранены.")
+            return redirect("account")
+    else:
+        form = ProfileForm(instance=request.user)
+
+    subscriptions = (
+        request.user.subscriptions.filter(is_active=True)
+        .select_related("diet_type", "persons")
+        .prefetch_related("meal_types", "allergies")
+        .order_by("-id")
+    )
+    return render(request, "lk.html", {"form": form, "subscriptions": subscriptions})
+
+
 def get_available_dishes(subscription, meal_type, exclude_dish_ids=None):
     exclude_dish_ids = exclude_dish_ids or []
     user_allergies = subscription.allergies.all()
@@ -139,6 +161,7 @@ def subscription_menu(request, subscription_id):
         Subscription.objects.select_related("diet_type", "persons").prefetch_related("meal_types", "allergies"),
         id=subscription_id,
         user=request.user,
+        is_active=True,
     )
     today = date.today()
     persons_count = subscription.persons.count
@@ -222,6 +245,7 @@ def replace_dish(request, menu_id):
         UserMenu.objects.select_related("subscription", "dish__meal_type"),
         id=menu_id,
         subscription__user=request.user,
+        subscription__is_active=True,
     )
     today_menus = UserMenu.objects.filter(
         subscription=user_menu.subscription,

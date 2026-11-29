@@ -111,7 +111,7 @@
                     {% if user.is_authenticated %}
                     <a href="{% url 'account' %}">Личный кабинет</a>
                     {% else %}
-                    <a href="{% url 'login' %}?next={% url 'order' %}">Войти</a>  <a href="{% url 'register' %}">Зарегистрироваться</a>
+                    <a href="{% url 'login' %}?next={% url 'order' %}">Войти</a> · <a href="{% url 'register' %}">Зарегистрироваться</a>
                     {% endif %}
                 </div>
             </div>
