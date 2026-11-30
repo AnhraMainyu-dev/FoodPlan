@@ -62,7 +62,9 @@
                         <div class="carousel-inner">
                             {% for dish in dishes %}
                             <div class="carousel-item{% if forloop.first %} active{% endif %}">
-                                <img src="{{ dish.image.url }}" class="d-block w-100" alt="{{ dish.title }}">
+                                <div class="carousel-card__media">
+                                    <img src="{{ dish.image.url }}" class="carousel-card__image" alt="{{ dish.title }}">
+                                </div>
                                 <div class="card-img-overlay text-white text-center carousel-item__gradient">
                                     <h5><b>{{ dish.diet_type.name }}</b></h5>
                                     <h2><b>{{ dish.title }}</b></h2>
